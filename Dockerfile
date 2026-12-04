@@ -6,8 +6,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libxcomposite1 libxdamage1 libxfixes3 libxkbcommon0 libxrandr2 libxss1 \
     libxt6 libxtst6 libegl1 libegl-mesa0 libgl1-mesa-dri xvfb python3 curl libarchive-tools && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-ARG AISTUDIO_VERSION=v0.3.16
-ARG AISTUDIO_SHA256=ae3e3d2a92f5840fac1e9553f3bfa7317da5fe219078e4b024c9ed23656a58cd
+ARG AISTUDIO_VERSION=v0.3.17
+ARG AISTUDIO_SHA256=073222b9dee3a1888af916f6db5fcccdc961df06e767b3560a423b5e33cd8c1f
 ARG CAMOUFOX_URL=https://github.com/Mag1cFall/camoufox/releases/download/v158.0.1-clock.2/camoufox-158.0.1-clock.2-lin.x86_64.zip
 ARG CAMOUFOX_SHA256=950f305a0750083505752c3d0b5d78f93f83b04908a38dc740087f4610161f29
 RUN curl -L --fail --retry 3 --retry-delay 2 \
