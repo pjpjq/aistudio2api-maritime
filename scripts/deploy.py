@@ -123,7 +123,7 @@ def request(method, path, body=None):
 
 def check_browser_capacity(browser, size_kib):
     path = re.fullmatch(r'/data/aistudio2api/runtime/camoufox-'
-                        r'([0-9]+\.[0-9]+\.[0-9]+(?:-[a-z]+\.[0-9]+)?)-[0-9a-f]{64}/camoufox-bin', browser)
+                        r'([0-9]+\.[0-9]+(?:\.[0-9]+)?(?:-[a-z]+\.[0-9]+)*)-[0-9a-f]{64}/camoufox-bin', browser)
     if not path or not re.fullmatch(r'[1-9][0-9]{0,11}', size_kib):
         raise ValueError('Invalid Camoufox smoke-test capacity outputs')
     result = request('POST', f'/api/agents/{AGENT}/exec',
