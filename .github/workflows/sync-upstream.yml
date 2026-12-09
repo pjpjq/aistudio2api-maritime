@@ -38,6 +38,11 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
       - run: python3 -m unittest discover -s tests -v
+      - name: Inspect production browser volume without modifying files
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/diagnose/camoufox-capacity-20261209'
+        env:
+          MARITIME_TOKEN: ${{ secrets.MARITIME_TOKEN }}
+        run: python3 scripts/inspect_capacity.py
       - name: Build and smoke-test main deployment contract
         if: github.event_name == 'push'
         run: bash scripts/smoke_image.sh
