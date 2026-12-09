@@ -13,6 +13,7 @@ from unittest.mock import Mock, patch
 SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/upstream.py'
 OLD_BROWSER = '152.0.4-beta.29'
 NEW_BROWSER = '158.0.1-beta.41'
+NEW_CAMOUFOX = '159.0-beta.43-stealth.1'
 BROWSER_URL = 'https://github.com/daijro/camoufox/releases/download/v{0}/camoufox-{0}-lin.x86_64.zip'
 DOCKERFILE = '''FROM debian:bookworm-slim
 ARG AISTUDIO_VERSION=v0.2.13
@@ -38,6 +39,7 @@ class UpstreamTests(unittest.TestCase):
         self.calls = []
         self.browser = OLD_BROWSER
         self.browser_repo = 'daijro/camoufox'
+        self.browser_archive = 'zip'
         self.browser_digest = 'sha256:' + 'c' * 64
         self.release = {
             'tag_name': 'v0.2.14', 'draft': False, 'prerelease': False,
@@ -57,14 +59,15 @@ class UpstreamTests(unittest.TestCase):
         if url.startswith('https://raw.githubusercontent.com/Mag1cFall/AIStudio2API/'):
             return Response((
                 f'const camoufoxRelease = "{self.browser}"\n'
-                f'address := fmt.Sprintf("https://github.com/{self.browser_repo}/releases/download/v%s/%s", camoufoxRelease, asset)'
+                f'address := fmt.Sprintf("https://github.com/{self.browser_repo}/releases/download/v%s/%s", camoufoxRelease, asset)\n'
+                f'return fmt.Sprintf("camoufox-%s-%s.%s.{self.browser_archive}", camoufoxRelease, platform, architecture), nil'
             ).encode())
         if url == f'https://api.github.com/repos/{self.browser_repo}/releases/tags/v{self.browser}':
+            filename = f'camoufox-{self.browser}-lin.x86_64.{self.browser_archive}'
+            browser_url = f'https://github.com/{self.browser_repo}/releases/download/v{self.browser}/{filename}'
             return Response(json.dumps({
                 'tag_name': 'v' + self.browser, 'draft': False, 'prerelease': True,
-                'assets': [{'name': f'camoufox-{self.browser}-lin.x86_64.zip',
-                            'browser_download_url': BROWSER_URL.format(self.browser).replace('daijro/camoufox', self.browser_repo),
-                            'digest': self.browser_digest}],
+                'assets': [{'name': filename, 'browser_download_url': browser_url, 'digest': self.browser_digest}],
             }).encode())
         raise AssertionError('Unexpected URL: ' + url)
 
@@ -134,10 +137,20 @@ class UpstreamTests(unittest.TestCase):
                 self.assertEqual(self.docker.read_text(), DOCKERFILE)
 
     def test_browser_change_fails_closed(self):
-        self.browser = '999.0'
+        self.browser = '159.0-beta.43-stealth'
         with self.assertRaises((RuntimeError, ValueError)):
             self.command('check')
         self.assertEqual(self.docker.read_text(), DOCKERFILE)
+
+    def test_unknown_browser_archive_fails_before_release_fetch(self):
+        for archive in ('tar.gz', 'tar.bz2', 'zip;touch /tmp/x'):
+            with self.subTest(archive=archive):
+                self.browser_archive = archive
+                self.calls.clear()
+                with self.assertRaises(RuntimeError):
+                    self.command('check')
+                self.assertEqual(self.docker.read_text(), DOCKERFILE)
+                self.assertEqual(len(self.calls), 2)
 
     def test_valid_browser_change_updates_url_and_digest(self):
         self.browser = NEW_BROWSER
@@ -156,6 +169,33 @@ class UpstreamTests(unittest.TestCase):
         url = BROWSER_URL.format(self.browser).replace('daijro/camoufox', self.browser_repo)
         self.assertIn(f'ARG CAMOUFOX_URL={url}\n', self.docker.read_text())
         self.assertIn('ARG CAMOUFOX_SHA256=' + 'd' * 64 + '\n', self.docker.read_text())
+
+    def test_v0318_browser_change_uses_tar_zst_asset(self):
+        self.browser = NEW_CAMOUFOX
+        self.browser_repo = 'Mag1cFall/camoufox'
+        self.browser_archive = 'tar.zst'
+        self.browser_digest = 'sha256:' + 'd' * 64
+        self.release['tag_name'] = 'v0.3.18'
+        upstream_asset = self.release['assets'][0]
+        upstream_asset['name'] = 'aistudio2api-v0.3.18-linux-amd64.tar.gz'
+        upstream_asset['browser_download_url'] = (
+            'https://github.com/Mag1cFall/AIStudio2API/releases/download/v0.3.18/'
+            'aistudio2api-v0.3.18-linux-amd64.tar.gz'
+        )
+        upstream_asset['digest'] = 'sha256:' + 'e' * 64
+
+        result = self.command('check')
+
+        self.assertEqual(result['version'], 'v0.3.18')
+        pins = self.docker.read_text()
+        self.assertIn('ARG AISTUDIO_VERSION=v0.3.18\n', pins)
+        self.assertIn('ARG AISTUDIO_SHA256=' + 'e' * 64 + '\n', pins)
+        self.assertIn(
+            'ARG CAMOUFOX_URL=https://github.com/Mag1cFall/camoufox/releases/download/'
+            f'v{NEW_CAMOUFOX}/camoufox-{NEW_CAMOUFOX}-lin.x86_64.tar.zst\n',
+            pins,
+        )
+        self.assertIn('ARG CAMOUFOX_SHA256=' + 'd' * 64 + '\n', pins)
 
     def test_untrusted_browser_repository_is_rejected_before_fetch(self):
         self.browser_repo = 'untrusted/camoufox'

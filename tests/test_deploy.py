@@ -26,14 +26,15 @@ class DeploymentTests(unittest.TestCase):
 
     @patch.object(deploy, 'request')
     def test_capacity_checks_measured_size_plus_headroom(self, request):
-        browser = '/data/aistudio2api/runtime/camoufox-158.0.1-beta.41-' + 'a' * 64 + '/camoufox-bin'
+        version = '159.0-beta.43-stealth.1'
+        browser = f'/data/aistudio2api/runtime/camoufox-{version}-' + 'a' * 64 + '/camoufox-bin'
         required = 200000 + deploy.CAPACITY_HEADROOM_KIB
         request.return_value = {'exitCode': 0, 'stdout': json.dumps({'available_kib': required - 1})}
         with self.assertRaisesRegex(RuntimeError, 'Insufficient Maritime /data.*main not modified'):
             deploy.check_browser_capacity(browser, '200000')
         self.assertFalse(deploy.STARTED.exists())
         request.assert_called_once_with('POST', f'/api/agents/{deploy.AGENT}/exec', {
-            'command': ['python3', '-c', deploy.CAPACITY, browser, '158.0.1-beta.41'],
+            'command': ['python3', '-c', deploy.CAPACITY, browser, version],
         })
         for result in ({'available_kib': required}, {'cached': True}):
             request.return_value = {'exitCode': 0, 'stdout': json.dumps(result)}
