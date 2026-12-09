@@ -5,7 +5,7 @@ import json
 from deploy import AGENT, TERMINAL, history, request
 
 
-CLEANUP = r'''import json, os, re, shutil
+CLEANUP = r'''import json, os, re, shlex, shutil
 from pathlib import Path
 
 
@@ -61,10 +61,15 @@ for directory in Path('/proc').iterdir():
         if command[0] == b'/app/aistudio2api':
             verify_app(directory, current)
             apps.append(directory)
-        if any(b'prepare_camoufox.py' in argument for argument in command):
+        arguments = [argument.decode() for argument in command if argument]
+        if arguments and Path(arguments[0]).name in {'sh', 'bash', 'dash', 'zsh'} and '-c' in arguments:
+            arguments.extend(shlex.split(arguments[arguments.index('-c') + 1]))
+        if any(argument.rsplit('/', 1)[-1] == 'prepare_camoufox.py' for argument in arguments):
             abort('A browser download or extraction is in progress')
-        if str(target).encode() in b'\0'.join(command):
-            abort('The obsolete cache is referenced by a process command')
+        for argument in arguments:
+            reference = argument.split('=', 1)[-1] if argument.startswith('-') else argument
+            if reference == str(target) or reference.startswith(str(target) + '/'):
+                abort('The obsolete cache is referenced by a process command')
         links = [directory / 'exe', directory / 'cwd', *directory.joinpath('fd').iterdir()]
         for link in links:
             try:
