@@ -43,11 +43,11 @@ jobs:
         env:
           MARITIME_TOKEN: ${{ secrets.MARITIME_TOKEN }}
         run: python3 scripts/inspect_capacity.py
-      - name: Reclaim only the verified obsolete beta browser cache
+      - name: Inspect deployment metadata and filtered build errors
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/diagnose/camoufox-capacity-20261209'
         env:
           MARITIME_TOKEN: ${{ secrets.MARITIME_TOKEN }}
-        run: python3 scripts/cleanup_capacity.py
+        run: python3 scripts/inspect_deployment.py
       - name: Build and smoke-test main deployment contract
         if: github.event_name == 'push'
         run: bash scripts/smoke_image.sh
