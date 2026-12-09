@@ -6,10 +6,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libxcomposite1 libxdamage1 libxfixes3 libxkbcommon0 libxrandr2 libxss1 \
     libxt6 libxtst6 libegl1 libegl-mesa0 libgl1-mesa-dri xvfb python3 curl libarchive-tools && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-ARG AISTUDIO_VERSION=v0.3.17
-ARG AISTUDIO_SHA256=073222b9dee3a1888af916f6db5fcccdc961df06e767b3560a423b5e33cd8c1f
-ARG CAMOUFOX_URL=https://github.com/Mag1cFall/camoufox/releases/download/v158.0.1-clock.2/camoufox-158.0.1-clock.2-lin.x86_64.zip
-ARG CAMOUFOX_SHA256=950f305a0750083505752c3d0b5d78f93f83b04908a38dc740087f4610161f29
+ARG AISTUDIO_VERSION=v0.3.18
+ARG AISTUDIO_SHA256=ecf8568f290262e1bcc33140599ddfd302f67e616c2f23680eb2059b4a2e6e24
+ARG CAMOUFOX_URL=https://github.com/Mag1cFall/camoufox/releases/download/v159.0-beta.43-stealth.1/camoufox-159.0-beta.43-stealth.1-lin.x86_64.tar.zst
+ARG CAMOUFOX_SHA256=9cf2b9b0b5d13eac4b1e923506145cb94a258f8e1c79ad3e6d4d7ddc0cb1d3a6
 RUN curl -L --fail --retry 3 --retry-delay 2 \
       -o /tmp/aistudio2api.tar.gz \
       "https://github.com/Mag1cFall/AIStudio2API/releases/download/$AISTUDIO_VERSION/aistudio2api-$AISTUDIO_VERSION-linux-amd64.tar.gz" \
