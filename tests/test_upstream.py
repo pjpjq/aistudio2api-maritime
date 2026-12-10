@@ -40,6 +40,7 @@ class UpstreamTests(unittest.TestCase):
         self.browser = OLD_BROWSER
         self.browser_repo = 'daijro/camoufox'
         self.browser_archive = 'zip'
+        self.browser_template = 'legacy'
         self.browser_digest = 'sha256:' + 'c' * 64
         self.release = {
             'tag_name': 'v0.2.14', 'draft': False, 'prerelease': False,
@@ -57,11 +58,20 @@ class UpstreamTests(unittest.TestCase):
         if url == 'https://api.github.com/repos/Mag1cFall/AIStudio2API/releases/latest':
             return Response(json.dumps(self.release).encode())
         if url.startswith('https://raw.githubusercontent.com/Mag1cFall/AIStudio2API/'):
-            return Response((
-                f'const camoufoxRelease = "{self.browser}"\n'
-                f'address := fmt.Sprintf("https://github.com/{self.browser_repo}/releases/download/v%s/%s", camoufoxRelease, asset)\n'
-                f'return fmt.Sprintf("camoufox-%s-%s.%s.{self.browser_archive}", camoufoxRelease, platform, architecture), nil'
-            ).encode())
+            if self.browser_template == 'current':
+                source = (
+                    f'const camoufoxRelease = "{self.browser}"\n'
+                    f'var camoufoxDownloadBaseURL = "https://github.com/{self.browser_repo}/releases/download"\n'
+                    f'asset := fmt.Sprintf("camoufox-%s-%s.{self.browser_archive}", camoufoxRelease, target)\n'
+                    'address := fmt.Sprintf("%s/v%s/%s", camoufoxDownloadBaseURL, camoufoxRelease, asset)\n'
+                )
+            else:
+                source = (
+                    f'const camoufoxRelease = "{self.browser}"\n'
+                    f'address := fmt.Sprintf("https://github.com/{self.browser_repo}/releases/download/v%s/%s", camoufoxRelease, asset)\n'
+                    f'return fmt.Sprintf("camoufox-%s-%s.%s.{self.browser_archive}", camoufoxRelease, platform, architecture), nil'
+                )
+            return Response(source.encode())
         if url == f'https://api.github.com/repos/{self.browser_repo}/releases/tags/v{self.browser}':
             filename = f'camoufox-{self.browser}-lin.x86_64.{self.browser_archive}'
             browser_url = f'https://github.com/{self.browser_repo}/releases/download/v{self.browser}/{filename}'
@@ -196,6 +206,50 @@ class UpstreamTests(unittest.TestCase):
             pins,
         )
         self.assertIn('ARG CAMOUFOX_SHA256=' + 'd' * 64 + '\n', pins)
+
+    def test_v0319_browser_change_uses_current_tar_zst_template(self):
+        self.browser = '159.0-beta.44-stealth.1'
+        self.browser_repo = 'Mag1cFall/camoufox'
+        self.browser_archive = 'tar.zst'
+        self.browser_template = 'current'
+        self.browser_digest = 'sha256:' + 'd' * 64
+        self.release['tag_name'] = 'v0.3.19'
+        upstream_asset = self.release['assets'][0]
+        upstream_asset['name'] = 'aistudio2api-v0.3.19-linux-amd64.tar.gz'
+        upstream_asset['browser_download_url'] = (
+            'https://github.com/Mag1cFall/AIStudio2API/releases/download/v0.3.19/'
+            'aistudio2api-v0.3.19-linux-amd64.tar.gz'
+        )
+        upstream_asset['digest'] = 'sha256:' + 'e' * 64
+
+        result = self.command('check')
+
+        self.assertEqual(result['version'], 'v0.3.19')
+        pins = self.docker.read_text()
+        self.assertIn('ARG AISTUDIO_VERSION=v0.3.19\n', pins)
+        self.assertIn('ARG AISTUDIO_SHA256=' + 'e' * 64 + '\n', pins)
+        self.assertIn(
+            'ARG CAMOUFOX_URL=https://github.com/Mag1cFall/camoufox/releases/download/'
+            f'v{self.browser}/camoufox-{self.browser}-lin.x86_64.tar.zst\n',
+            pins,
+        )
+        self.assertIn('ARG CAMOUFOX_SHA256=' + 'd' * 64 + '\n', pins)
+
+    def test_current_template_untrusted_repository_is_rejected_before_fetch(self):
+        self.browser_template = 'current'
+        self.browser_repo = 'untrusted/camoufox'
+        with self.assertRaises(RuntimeError):
+            self.command('check')
+        self.assertEqual(self.docker.read_text(), DOCKERFILE)
+        self.assertEqual(len(self.calls), 2)
+
+    def test_current_template_zip_archive_is_rejected_before_fetch(self):
+        self.browser_template = 'current'
+        self.browser_archive = 'zip'
+        with self.assertRaises(RuntimeError):
+            self.command('check')
+        self.assertEqual(self.docker.read_text(), DOCKERFILE)
+        self.assertEqual(len(self.calls), 2)
 
     def test_untrusted_browser_repository_is_rejected_before_fetch(self):
         self.browser_repo = 'untrusted/camoufox'

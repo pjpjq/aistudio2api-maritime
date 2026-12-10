@@ -88,10 +88,21 @@ def check():
     if changed:
         upstream_source = fetch(f'https://raw.githubusercontent.com/{OFFICIAL}/{version}/internal/camoufoxnative/download.go')
         required = re.findall(r'(?m)^const camoufoxRelease = "([^"]+)"$', upstream_source)
-        repos = re.findall(r'"https://github\.com/([^"]+)/releases/download/v%s/%s"', upstream_source)
-        archives = re.findall(r'(?m)^\s*return fmt\.Sprintf\("camoufox-%s-%s\.%s\.(zip|tar\.zst)",\s*camoufoxRelease,\s*platform,\s*architecture\), nil$', upstream_source)
+        legacy_repos = re.findall(r'"https://github\.com/([^"]+)/releases/download/v%s/%s"', upstream_source)
+        legacy_archives = re.findall(r'(?m)^\s*return fmt\.Sprintf\("camoufox-%s-%s\.%s\.(zip|tar\.zst)",\s*camoufoxRelease,\s*platform,\s*architecture\), nil$', upstream_source)
+        current_repos = re.findall(r'(?m)^var camoufoxDownloadBaseURL = "https://github\.com/([^"]+)/releases/download"$', upstream_source)
+        current_archives = re.findall(r'(?m)^\s*asset := fmt\.Sprintf\("camoufox-%s-%s\.(tar\.zst)",\s*camoufoxRelease,\s*target\)$', upstream_source)
+        current_addresses = re.findall(r'(?m)^\s*address := fmt\.Sprintf\("%s/v%s/%s",\s*camoufoxDownloadBaseURL,\s*camoufoxRelease,\s*asset\)$', upstream_source)
+        legacy_format = len(legacy_repos) == 1 and len(legacy_archives) == 1
+        current_format = (len(current_repos) == 1 and len(current_archives) == 1
+                          and len(current_addresses) == 1)
+        mixed_format = ((legacy_repos or legacy_archives) and (current_repos or current_archives or current_addresses))
         if (len(required) != 1 or not re.fullmatch(BROWSER_VERSION, required[0])
-                or len(repos) != 1 or repos[0] not in BROWSER_REPOS or len(archives) != 1):
+                or legacy_format == current_format or mixed_format):
+            raise RuntimeError('unrecognized Camoufox requirement; manual review required')
+        repos = legacy_repos if legacy_format else current_repos
+        archives = legacy_archives if legacy_format else current_archives
+        if len(repos) != 1 or repos[0] not in BROWSER_REPOS or len(archives) != 1:
             raise RuntimeError('unrecognized Camoufox requirement; manual review required')
         browser = required[0]
         repo = repos[0]
