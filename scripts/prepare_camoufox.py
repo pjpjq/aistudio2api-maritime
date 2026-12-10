@@ -1,10 +1,18 @@
 import hashlib
+import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 from contextlib import suppress
 from pathlib import Path
+
+
+WIN_FONTS_RELEASE = 'fonts-win-v1'
+WIN_FONTS_URL = ('https://github.com/Mag1cFall/camoufox/releases/download/'
+                 'fonts-win-v1/camoufox-win-fonts-v1.tar.zst')
+WIN_FONTS_SHA256 = 'b567a72274a91c42ca3f4ea9385797a83a41b529cc56913d2f01a12edcd2a43f'
 
 
 def matches(directory, version):
@@ -43,6 +51,94 @@ def extract_verified(url, checksum, stage):
         raise RuntimeError('Camoufox archive SHA-256 mismatch')
 
 
+def windows_fonts_ready(fonts_dir):
+    try:
+        groups_data = json.loads((fonts_dir / 'groups.json').read_text())
+    except (OSError, ValueError):
+        return False
+    read_by = groups_data.get('readBy')
+    groups = read_by.get('win') if isinstance(read_by, dict) else None
+    if not isinstance(groups, list) or not groups or not all(isinstance(group, str) for group in groups):
+        return False
+    for group in groups:
+        directory = fonts_dir / group
+        try:
+            if not directory.is_dir() or not any(directory.iterdir()):
+                return False
+        except OSError:
+            return False
+    return True
+
+
+def shared_fonts_ready(fonts_root):
+    return (windows_fonts_ready(fonts_root)
+            and (fonts_root / 'TwemojiMozilla.ttf').is_file())
+
+
+def link_or_copy_file(source, destination):
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if destination.is_symlink() or destination.is_file():
+        destination.unlink()
+    elif destination.is_dir():
+        shutil.rmtree(destination)
+    try:
+        os.link(source, destination)
+    except OSError:
+        try:
+            shutil.copyfile(source, destination)
+        except OSError:
+            with suppress(FileNotFoundError):
+                destination.unlink()
+            raise
+
+
+def link_windows_fonts(fonts_root, target):
+    fonts_dir = target / 'fonts'
+    groups_destination = fonts_dir / 'groups.json'
+    if groups_destination.is_symlink() or groups_destination.is_file():
+        groups_destination.unlink()
+    elif groups_destination.is_dir():
+        shutil.rmtree(groups_destination)
+    for source in sorted(fonts_root.rglob('*')):
+        if not source.is_file():
+            continue
+        relative = source.relative_to(fonts_root)
+        if relative == Path('groups.json'):
+            continue
+        destination = fonts_dir / relative
+        if relative == Path('TwemojiMozilla.ttf') and destination.exists():
+            continue
+        link_or_copy_file(source, destination)
+    groups_source = fonts_root / 'groups.json'
+    if groups_source.is_file():
+        link_or_copy_file(groups_source, groups_destination)
+    if not windows_fonts_ready(fonts_dir):
+        raise RuntimeError('Camoufox Windows fonts layout mismatch')
+
+
+def install_windows_fonts(target, runtime_dir):
+    if windows_fonts_ready(target / 'fonts'):
+        return
+    url = os.environ.get('CAMOUFOX_WIN_FONTS_URL', WIN_FONTS_URL)
+    checksum = os.environ.get('CAMOUFOX_WIN_FONTS_SHA256', WIN_FONTS_SHA256)
+    fonts_root = runtime_dir / 'camoufox-win-fonts' / WIN_FONTS_RELEASE
+    if not shared_fonts_ready(fonts_root):
+        with tempfile.TemporaryDirectory(dir=runtime_dir) as temporary:
+            stage = Path(temporary) / 'fonts'
+            extract_verified(url, checksum, stage)
+            if not shared_fonts_ready(stage):
+                raise RuntimeError('Camoufox Windows fonts archive layout mismatch')
+            fonts_root.parent.mkdir(parents=True, exist_ok=True)
+            if fonts_root.exists():
+                shutil.rmtree(fonts_root)
+            try:
+                stage.rename(fonts_root)
+            except OSError:
+                if not shared_fonts_ready(fonts_root):
+                    raise
+    link_windows_fonts(fonts_root, target)
+
+
 def main():
     url = os.environ['CAMOUFOX_URL']
     checksum = os.environ['CAMOUFOX_SHA256']
@@ -53,19 +149,20 @@ def main():
     if sys.argv[1:] == ['--path']:
         print(target / 'camoufox-bin')
         return
-    if matches(target, version):
-        return
-    with tempfile.TemporaryDirectory(dir=target.parent) as temporary:
-        stage = Path(temporary) / 'runtime'
-        extract_verified(url, checksum, stage)
-        (stage / 'camoufox-bin').chmod(0o755)
-        if not matches(stage, version):
-            raise RuntimeError('Camoufox archive version mismatch')
-        try:
-            stage.rename(target)
-        except OSError:
-            if not matches(target, version):
-                raise
+    if not matches(target, version):
+        with tempfile.TemporaryDirectory(dir=target.parent) as temporary:
+            stage = Path(temporary) / 'runtime'
+            extract_verified(url, checksum, stage)
+            (stage / 'camoufox-bin').chmod(0o755)
+            if not matches(stage, version):
+                raise RuntimeError('Camoufox archive version mismatch')
+            install_windows_fonts(stage, target.parent)
+            try:
+                stage.rename(target)
+            except OSError:
+                if not matches(target, version):
+                    raise
+    install_windows_fonts(target, target.parent)
 
 
 if __name__ == '__main__':
