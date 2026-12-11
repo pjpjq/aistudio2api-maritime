@@ -6,10 +6,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libxcomposite1 libxdamage1 libxfixes3 libxkbcommon0 libxrandr2 libxss1 \
     libxt6 libxtst6 libegl1 libegl-mesa0 libgl1-mesa-dri xvfb python3 curl libarchive-tools && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-ARG AISTUDIO_VERSION=v0.3.19
-ARG AISTUDIO_SHA256=87c98b2af2baf0c5c5b4408a4e3cfae4727fc06a12df625219df2823300a8daa
-ARG CAMOUFOX_URL=https://github.com/Mag1cFall/camoufox/releases/download/v159.0-beta.44-stealth.1/camoufox-159.0-beta.44-stealth.1-lin.x86_64.tar.zst
-ARG CAMOUFOX_SHA256=8314ed33150eeefda351c044f95ba0c894c1e87366569d1c000a11af3e904b0a
+ARG AISTUDIO_VERSION=v0.4.0
+ARG AISTUDIO_SHA256=e2a7e65a9fe83cf99ec0fc14e8171efdaab245bc69b0192ac8760d6adcb3be56
+ARG CAMOUFOX_URL=https://github.com/Mag1cFall/camoufox/releases/download/v159.0-beta.44-stealth.2/camoufox-159.0-beta.44-stealth.2-lin.x86_64.tar.zst
+ARG CAMOUFOX_SHA256=5b24efae1f7cfbbc5140b2bed1d8a797d68bed83b0e336eb1f194a033784b63e
 ARG CAMOUFOX_WIN_FONTS_URL=https://github.com/Mag1cFall/camoufox/releases/download/fonts-win-v1/camoufox-win-fonts-v1.tar.zst
 ARG CAMOUFOX_WIN_FONTS_SHA256=b567a72274a91c42ca3f4ea9385797a83a41b529cc56913d2f01a12edcd2a43f
 RUN curl -L --fail --retry 3 --retry-delay 2 \
