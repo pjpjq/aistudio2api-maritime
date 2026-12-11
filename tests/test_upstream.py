@@ -65,6 +65,18 @@ class UpstreamTests(unittest.TestCase):
                     f'asset := fmt.Sprintf("camoufox-%s-%s.{self.browser_archive}", camoufoxRelease, target)\n'
                     'address := fmt.Sprintf("%s/v%s/%s", camoufoxDownloadBaseURL, camoufoxRelease, asset)\n'
                 )
+            elif self.browser_template == 'helper':
+                source = (
+                    f'const camoufoxRelease = "{self.browser}"\n'
+                    f'var camoufoxDownloadBaseURL = "https://github.com/{self.browser_repo}/releases/download"\n'
+                    f'asset := fmt.Sprintf("camoufox-%s-%s.{self.browser_archive}", camoufoxRelease, target)\n'
+                    'address := camoufoxBrowserDownloadURL(target)\n'
+                    'func camoufoxReleaseTag() string {\n'
+                    '\treturn "v" + camoufoxRelease\n}\n'
+                    'func camoufoxBrowserDownloadURL(target string) string {\n'
+                    f'\treturn fmt.Sprintf("%s/%s/camoufox-%s-%s.{self.browser_archive}", camoufoxDownloadBaseURL, camoufoxReleaseTag(), camoufoxRelease, target)\n'
+                    '}\n'
+                )
             else:
                 source = (
                     f'const camoufoxRelease = "{self.browser}"\n'
@@ -234,6 +246,43 @@ class UpstreamTests(unittest.TestCase):
             pins,
         )
         self.assertIn('ARG CAMOUFOX_SHA256=' + 'd' * 64 + '\n', pins)
+
+    def test_v040_browser_change_uses_download_helper(self):
+        self.browser = '159.0-beta.44-stealth.2'
+        self.browser_repo = 'Mag1cFall/camoufox'
+        self.browser_archive = 'tar.zst'
+        self.browser_template = 'helper'
+        self.browser_digest = 'sha256:' + 'd' * 64
+        self.release['tag_name'] = 'v0.4.0'
+        upstream_asset = self.release['assets'][0]
+        upstream_asset['name'] = 'aistudio2api-v0.4.0-linux-amd64.tar.gz'
+        upstream_asset['browser_download_url'] = (
+            'https://github.com/Mag1cFall/AIStudio2API/releases/download/v0.4.0/'
+            'aistudio2api-v0.4.0-linux-amd64.tar.gz'
+        )
+
+        result = self.command('check')
+
+        self.assertEqual(result['version'], 'v0.4.0')
+        self.assertIn('ARG AISTUDIO_VERSION=v0.4.0\n', self.docker.read_text())
+        self.assertIn(
+            'ARG CAMOUFOX_URL=https://github.com/Mag1cFall/camoufox/releases/download/'
+            f'v{self.browser}/camoufox-{self.browser}-lin.x86_64.tar.zst\n',
+            self.docker.read_text(),
+        )
+        self.assertIn('ARG CAMOUFOX_SHA256=' + 'd' * 64 + '\n', self.docker.read_text())
+
+    def test_helper_template_rejects_untrusted_repository_and_archive(self):
+        self.browser_template = 'helper'
+        for repository, archive in (('untrusted/camoufox', 'tar.zst'), ('Mag1cFall/camoufox', 'zip')):
+            with self.subTest(repository=repository, archive=archive):
+                self.browser_repo = repository
+                self.browser_archive = archive
+                self.calls.clear()
+                with self.assertRaises(RuntimeError):
+                    self.command('check')
+                self.assertEqual(self.docker.read_text(), DOCKERFILE)
+                self.assertEqual(len(self.calls), 2)
 
     def test_current_template_untrusted_repository_is_rejected_before_fetch(self):
         self.browser_template = 'current'

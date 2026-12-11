@@ -93,12 +93,19 @@ def check():
         current_repos = re.findall(r'(?m)^var camoufoxDownloadBaseURL = "https://github\.com/([^"]+)/releases/download"$', upstream_source)
         current_archives = re.findall(r'(?m)^\s*asset := fmt\.Sprintf\("camoufox-%s-%s\.(tar\.zst)",\s*camoufoxRelease,\s*target\)$', upstream_source)
         current_addresses = re.findall(r'(?m)^\s*address := fmt\.Sprintf\("%s/v%s/%s",\s*camoufoxDownloadBaseURL,\s*camoufoxRelease,\s*asset\)$', upstream_source)
+        helper_addresses = re.findall(r'(?m)^\s*address := camoufoxBrowserDownloadURL\(target\)$', upstream_source)
+        helper_tags = re.findall(r'(?m)^func camoufoxReleaseTag\(\) string \{\s*return "v" \+ camoufoxRelease\s*\}', upstream_source)
+        helper_urls = re.findall(r'(?m)^func camoufoxBrowserDownloadURL\(target string\) string \{\s*return fmt\.Sprintf\("%s/%s/camoufox-%s-%s\.(tar\.zst)",\s*camoufoxDownloadBaseURL,\s*camoufoxReleaseTag\(\),\s*camoufoxRelease,\s*target\)\s*\}', upstream_source)
+        helper_format = (len(current_repos) == 1 and len(current_archives) == 1
+                         and len(helper_addresses) == len(helper_tags) == len(helper_urls) == 1
+                         and not current_addresses)
         legacy_format = len(legacy_repos) == 1 and len(legacy_archives) == 1
         current_format = (len(current_repos) == 1 and len(current_archives) == 1
-                          and len(current_addresses) == 1)
-        mixed_format = ((legacy_repos or legacy_archives) and (current_repos or current_archives or current_addresses))
+                          and len(current_addresses) == 1 and not (helper_addresses or helper_tags or helper_urls))
+        mixed_format = ((legacy_repos or legacy_archives) and (current_repos or current_archives or current_addresses
+                                                              or helper_addresses or helper_tags or helper_urls))
         if (len(required) != 1 or not re.fullmatch(BROWSER_VERSION, required[0])
-                or legacy_format == current_format or mixed_format):
+                or sum((legacy_format, current_format, helper_format)) != 1 or mixed_format):
             raise RuntimeError('unrecognized Camoufox requirement; manual review required')
         repos = legacy_repos if legacy_format else current_repos
         archives = legacy_archives if legacy_format else current_archives
