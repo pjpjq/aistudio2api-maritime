@@ -87,12 +87,12 @@ class DeploymentTests(unittest.TestCase):
     @patch.object(deploy.time, 'sleep')
     @patch.object(deploy, 'remote_probe')
     def test_short_quota_and_service_errors_retry_within_bound(self, check, sleep):
-        flash, argon = deploy.MODELS
+        flash, hydrogen = deploy.MODELS
         flash_ok = {'model': flash, 'status': 'completed', 'marker': True}
-        argon_ok = dict(flash_ok, model=argon)
+        hydrogen_ok = dict(flash_ok, model=hydrogen)
         check.side_effect = [self.before, deploy.ProbeFailure(flash, {'failure': 'http', 'http': 429, 'retry_after': 8}),
-                             deploy.ProbeFailure(flash, {'failure': 'http', 'http': 503}), flash_ok, argon_ok]
-        self.assertEqual(deploy.probe('v0.2.13')['probes'], [flash_ok, argon_ok])
+                             deploy.ProbeFailure(flash, {'failure': 'http', 'http': 503}), flash_ok, hydrogen_ok]
+        self.assertEqual(deploy.probe('v0.2.13')['probes'], [flash_ok, hydrogen_ok])
         self.assertEqual(sleep.call_args_list, [call(8), call(15)])
 
     @patch.dict(deploy.os.environ, {'MARITIME_FLASH_ONLY': 'true'})
@@ -107,34 +107,34 @@ class DeploymentTests(unittest.TestCase):
     @patch.object(deploy.time, 'sleep')
     @patch.object(deploy, 'remote_probe')
     def test_initial_invalid_response_retries_once_but_never_passes_as_a_marker(self, check, sleep):
-        flash, argon = deploy.MODELS
+        flash, hydrogen = deploy.MODELS
         flash_ok = {'model': flash, 'status': 'completed', 'marker': True}
-        argon_ok = dict(flash_ok, model=argon)
+        hydrogen_ok = dict(flash_ok, model=hydrogen)
         invalid = deploy.ProbeFailure(flash, {'failure': 'invalid_response'})
         for again in (flash_ok, invalid):
             with self.subTest(second=again):
                 sleep.reset_mock()
                 check.reset_mock()
-                check.side_effect = [dict(self.before, probes=[]), invalid, again, argon_ok]
+                check.side_effect = [dict(self.before, probes=[]), invalid, again, hydrogen_ok]
                 if again is invalid:
                     with self.assertRaisesRegex(RuntimeError, 'gemini-3.8-flash: invalid_response'):
                         deploy.probe('v0.2.13')
                 else:
-                    self.assertEqual(deploy.probe('v0.2.13')['probes'], [flash_ok, argon_ok])
+                    self.assertEqual(deploy.probe('v0.2.13')['probes'], [flash_ok, hydrogen_ok])
                 sleep.assert_called_once_with(5)
                 self.assertEqual(check.call_args_list,
-                                 [call('v0.2.13'), call('v0.2.13', flash), call('v0.2.13', flash), call('v0.2.13', argon)])
+                                 [call('v0.2.13'), call('v0.2.13', flash), call('v0.2.13', flash), call('v0.2.13', hydrogen)])
 
     @patch.object(deploy.time, 'sleep')
     @patch.object(deploy, 'remote_probe')
     def test_long_quota_and_marker_failure_still_reject_both_models(self, check, sleep):
-        flash, argon = deploy.MODELS
+        flash, hydrogen = deploy.MODELS
         check.side_effect = [self.before, deploy.ProbeFailure(flash, {'failure': 'http', 'http': 429, 'retry_after': 66000}),
-                             deploy.ProbeFailure(argon, {'failure': 'marker'})]
-        with self.assertRaisesRegex(RuntimeError, 'gemini-3.8-flash: http.*429.*gemini-4-argon: marker'):
+                             deploy.ProbeFailure(hydrogen, {'failure': 'marker'})]
+        with self.assertRaisesRegex(RuntimeError, 'gemini-3.8-flash: http.*429.*gemini-4-hydrogen: marker'):
             deploy.probe('v0.2.13')
         sleep.assert_not_called()
-        self.assertEqual(check.call_args_list, [call('v0.2.13'), call('v0.2.13', flash), call('v0.2.13', argon)])
+        self.assertEqual(check.call_args_list, [call('v0.2.13'), call('v0.2.13', flash), call('v0.2.13', hydrogen)])
 
     @patch.object(deploy, 'history')
     def test_wait_rejects_failure(self, history):

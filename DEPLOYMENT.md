@@ -19,7 +19,7 @@ second workflow).
 For a newer stable release, it validates the official asset URL and checksum,
 builds and smoke-tests the image, commits the two version pins to main, then
 deploys main. It waits for that deployment and verifies runtime version/readiness
-plus real Flash and Argon /v1/responses requests containing 72 tools, including
+plus real Flash and Hydrogen /v1/responses requests containing 72 tools, including
 the array without items that previously failed. Existing worker limits, timeouts,
 auth path and API key fingerprint must remain unchanged.
 

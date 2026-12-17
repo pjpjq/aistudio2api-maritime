@@ -17,7 +17,7 @@ BASELINE = Path('.deployment-baseline.json')
 STARTED = Path('.deployment-started')
 TERMINAL = {'success', 'failed', 'error', 'cancelled', 'canceled'}
 FLASH_MODEL = 'gemini-3.8-flash'
-MODELS = (FLASH_MODEL, 'gemini-4-argon')
+MODELS = (FLASH_MODEL, 'gemini-4-hydrogen')
 PROBE_ERRORS = {'runtime_key', 'admin_login', 'admin_status', 'admin_logout', 'readiness',
                 'http', 'transport', 'invalid_response', 'marker'}
 CAPACITY_HEADROOM_KIB = 64 * 1024
