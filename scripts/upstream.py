@@ -91,9 +91,9 @@ def check():
         legacy_repos = re.findall(r'"https://github\.com/([^"]+)/releases/download/v%s/%s"', upstream_source)
         legacy_archives = re.findall(r'(?m)^\s*return fmt\.Sprintf\("camoufox-%s-%s\.%s\.(zip|tar\.zst)",\s*camoufoxRelease,\s*platform,\s*architecture\), nil$', upstream_source)
         current_repos = re.findall(r'(?m)^var camoufoxDownloadBaseURL = "https://github\.com/([^"]+)/releases/download"$', upstream_source)
-        current_archives = re.findall(r'(?m)^\s*asset := fmt\.Sprintf\("camoufox-%s-%s\.(tar\.zst)",\s*camoufoxRelease,\s*target\)$', upstream_source)
+        current_archives = re.findall(r'(?m)^\s*(?:asset :=|assetName:)\s*fmt\.Sprintf\("camoufox-%s-%s\.(tar\.zst)",\s*camoufoxRelease,\s*target\),?$', upstream_source)
         current_addresses = re.findall(r'(?m)^\s*address := fmt\.Sprintf\("%s/v%s/%s",\s*camoufoxDownloadBaseURL,\s*camoufoxRelease,\s*asset\)$', upstream_source)
-        helper_addresses = re.findall(r'(?m)^\s*address := camoufoxBrowserDownloadURL\(target\)$', upstream_source)
+        helper_addresses = re.findall(r'(?m)^\s*address\s*(?::=|:)\s*camoufoxBrowserDownloadURL\(target\),?$', upstream_source)
         helper_tags = re.findall(r'(?m)^func camoufoxReleaseTag\(\) string \{\s*return "v" \+ camoufoxRelease\s*\}', upstream_source)
         helper_urls = re.findall(r'(?m)^func camoufoxBrowserDownloadURL\(target string\) string \{\s*return fmt\.Sprintf\("%s/%s/camoufox-%s-%s\.(tar\.zst)",\s*camoufoxDownloadBaseURL,\s*camoufoxReleaseTag\(\),\s*camoufoxRelease,\s*target\)\s*\}', upstream_source)
         helper_format = (len(current_repos) == 1 and len(current_archives) == 1
