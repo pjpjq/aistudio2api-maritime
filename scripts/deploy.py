@@ -17,12 +17,13 @@ BASELINE = Path('.deployment-baseline.json')
 STARTED = Path('.deployment-started')
 TERMINAL = {'success', 'failed', 'error', 'cancelled', 'canceled'}
 FLASH_MODEL = 'gemini-3.8-flash'
-MODELS = (FLASH_MODEL, 'gemini-4-hydrogen')
+HYDROGEN_MODEL = 'gemini-4-hydrogen'
+MODELS = (FLASH_MODEL, HYDROGEN_MODEL)
 PROBE_ERRORS = {'runtime_key', 'admin_login', 'admin_status', 'admin_logout', 'readiness',
                 'http', 'transport', 'invalid_response', 'marker'}
 CAPACITY_HEADROOM_KIB = 64 * 1024
 
-PROBE = r'''import hashlib, http.cookiejar, json, urllib.error, urllib.request
+PROBE = r'''import hashlib, http.cookiejar, json, re, urllib.error, urllib.request
 from pathlib import Path
 
 def abort(stage, http=None, retry_after=None):
@@ -73,6 +74,18 @@ else:
     try:
         with urllib.request.urlopen(request, timeout=90) as response:
             result = json.load(response)
+        err = result.get('error') if isinstance(result, dict) else None
+        if isinstance(err, dict):
+            code = err.get('code')
+            msg = err.get('message') if isinstance(err.get('message'), str) else ''
+            match = re.search(r'Please try again in ([0-9]{1,8})s\.\s*$', msg)
+            retry = int(match.group(1)) if match else None
+            http_code = 429 if code == 'rate_limit_exceeded' or err.get('type') == 'requests' else {
+                'account_unavailable': 503, 'request_canceled': 503,
+                'model_not_found': 404, 'invalid_request': 400, 'invalid_prompt': 400,
+                'account_required': 400, 'context_length_exceeded': 400,
+            }.get(code, 502)
+            abort('http', http_code, retry)
         text = ''.join(part.get('text', '') for item in result.get('output', []) for part in item.get('content', []) if part.get('type') == 'output_text').strip()
         if result.get('status') != 'completed' or text != 'MARITIME_SCHEMA_OK':
             abort('marker')
@@ -179,11 +192,23 @@ def remote_probe(version, model=None):
     return payload
 
 
+def probe_models():
+    flash_only = os.environ.get('MARITIME_FLASH_ONLY') == 'true'
+    hydrogen_only = os.environ.get('MARITIME_HYDROGEN_ONLY') == 'true'
+    if flash_only and hydrogen_only:
+        raise ValueError('MARITIME_FLASH_ONLY and MARITIME_HYDROGEN_ONLY cannot both be enabled')
+    if flash_only:
+        return (FLASH_MODEL,)
+    if hydrogen_only:
+        return (HYDROGEN_MODEL,)
+    return MODELS
+
+
 def probe(version, inference=True):
+    models = probe_models() if inference else ()
     status = remote_probe(version)
     if not inference:
         return status
-    models = (FLASH_MODEL,) if os.environ.get('MARITIME_FLASH_ONLY') == 'true' else MODELS
     failures = []
     for model in models:
         for attempt, delay in enumerate((5, 15, 0), start=1):
@@ -227,9 +252,22 @@ def wait_deployment(deployment_id=None):
     raise RuntimeError('Maritime deployment timed out; inspect history before retry')
 
 
-def deploy(version, previous_version, rollback=False, *, skip_baseline_inference=False):
+def capture_baseline(previous_version, *, skip_baseline_inference=False):
     wait_deployment()
-    if rollback:
+    if skip_baseline_inference:
+        print('Manual release: old-version inference skipped; version, readiness and settings still checked', flush=True)
+    before = probe(previous_version, inference=not skip_baseline_inference)
+    BASELINE.write_text(json.dumps(before))
+    return before
+
+
+def deploy(version, previous_version, rollback=False, *, skip_baseline_inference=False, reuse_baseline=False):
+    if rollback and (reuse_baseline or skip_baseline_inference):
+        raise ValueError('rollback cannot be combined with reuse-baseline or skip-baseline-inference')
+    if reuse_baseline and skip_baseline_inference:
+        raise ValueError('reuse-baseline cannot be combined with skip-baseline-inference')
+    wait_deployment()
+    if rollback or reuse_baseline:
         before = json.loads(BASELINE.read_text())
     else:
         if skip_baseline_inference:
@@ -264,16 +302,31 @@ def main():
     parser.add_argument('--previous-version')
     parser.add_argument('--rollback', action='store_true')
     parser.add_argument('--skip-baseline-inference', action='store_true')
+    parser.add_argument('--capture-baseline', action='store_true')
+    parser.add_argument('--reuse-baseline', action='store_true')
     parser.add_argument('--check-browser-capacity', nargs=2, metavar=('PATH', 'KIB'))
     args = parser.parse_args()
     if args.check_browser_capacity:
-        if args.version is not None or args.previous_version is not None or args.rollback or args.skip_baseline_inference:
+        if (args.version is not None or args.previous_version is not None or args.rollback
+                or args.skip_baseline_inference or args.capture_baseline or args.reuse_baseline):
             parser.error('capacity check cannot be combined with deployment arguments')
         check_browser_capacity(*args.check_browser_capacity)
         return
+    if args.capture_baseline:
+        if args.version is not None or args.rollback or args.reuse_baseline:
+            parser.error('capture-baseline cannot be combined with version, rollback, or reuse-baseline')
+        if not (args.previous_version and re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+', args.previous_version)):
+            parser.error('invalid previous version')
+        capture_baseline(args.previous_version, skip_baseline_inference=args.skip_baseline_inference)
+        return
+    if args.rollback and (args.reuse_baseline or args.skip_baseline_inference):
+        parser.error('rollback cannot be combined with reuse-baseline or skip-baseline-inference')
+    if args.reuse_baseline and args.skip_baseline_inference:
+        parser.error('reuse-baseline cannot be combined with skip-baseline-inference')
     if not all(value and re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+', value) for value in (args.version, args.previous_version)):
         parser.error('invalid version')
-    deploy(args.version, args.previous_version, args.rollback, skip_baseline_inference=args.skip_baseline_inference)
+    deploy(args.version, args.previous_version, args.rollback,
+           skip_baseline_inference=args.skip_baseline_inference, reuse_baseline=args.reuse_baseline)
 
 
 if __name__ == '__main__':

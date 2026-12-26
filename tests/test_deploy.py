@@ -24,6 +24,33 @@ class DeploymentTests(unittest.TestCase):
     def test_remote_probe_is_valid_python(self):
         compile('EXPECTED="v0.2.13"\nMODEL=None\nPUBLIC="https://api.maritime.sh/a/test"\n' + deploy.PROBE, '<remote>', 'exec')
 
+    def test_remote_probe_classifies_keepalive_error_body_as_http(self):
+        proc = Path(self.temp.name) / 'proc'
+        pid = proc / '123'
+        pid.mkdir(parents=True)
+        (pid / 'cmdline').write_bytes(b'/app/aistudio2api\0--open-ui=false\0')
+        (pid / 'environ').write_bytes(b'PROXY_API_KEY=secret-key\0')
+        cases = (
+            (b'\n\n{"error":{"code":"rate_limit_exceeded","type":"requests","message":"All accounts cooling. Please try again in 55673s."}}',
+             {'failure': 'http', 'http': 429, 'retry_after': 55673}),
+            (b'\n{"error":{"code":"account_unavailable","type":"server_error","message":"sensitive@example.com"}}',
+             {'failure': 'http', 'http': 503, 'retry_after': None}),
+            (b'\n{"error":{"code":"upstream_error","type":"server_error","message":"upstream failed"}}',
+             {'failure': 'http', 'http': 502, 'retry_after': None}),
+        )
+        orig_path = Path
+        for raw, expected in cases:
+            with self.subTest(expected=expected):
+                response = io.BytesIO(raw)
+                with patch('pathlib.Path', side_effect=lambda arg, *rest: proc if arg == '/proc' and not rest else orig_path(arg, *rest)), \
+                     patch('urllib.request.urlopen', return_value=response), \
+                     redirect_stdout(io.StringIO()) as output:
+                    with self.assertRaises(SystemExit) as exited:
+                        exec('EXPECTED="v0.4.2"\nMODEL="gemini-3.8-flash"\nPUBLIC="https://api.maritime.sh/a/test"\n' + deploy.PROBE, {})
+                self.assertEqual(exited.exception.code, 1)
+                self.assertEqual(json.loads(output.getvalue()), expected)
+                self.assertNotIn('sensitive@example.com', output.getvalue())
+
     @patch.object(deploy, 'request')
     def test_capacity_checks_measured_size_plus_headroom(self, request):
         version = '159.0-beta.43-stealth.1'
@@ -103,6 +130,22 @@ class DeploymentTests(unittest.TestCase):
         check.side_effect = [self.after, flash_ok]
         self.assertEqual(deploy.probe('v0.2.14')['probes'], [flash_ok])
         self.assertEqual(check.call_args_list, [call('v0.2.14'), call('v0.2.14', flash)])
+
+    @patch.dict(deploy.os.environ, {'MARITIME_HYDROGEN_ONLY': 'true'})
+    @patch.object(deploy, 'remote_probe')
+    def test_manual_hydrogen_only_still_checks_runtime_and_hydrogen(self, check):
+        hydrogen = 'gemini-4-hydrogen'
+        hydrogen_ok = {'model': hydrogen, 'status': 'completed', 'marker': True}
+        check.side_effect = [self.after, hydrogen_ok]
+        self.assertEqual(deploy.probe('v0.2.14')['probes'], [hydrogen_ok])
+        self.assertEqual(check.call_args_list, [call('v0.2.14'), call('v0.2.14', hydrogen)])
+
+    @patch.dict(deploy.os.environ, {'MARITIME_FLASH_ONLY': 'true', 'MARITIME_HYDROGEN_ONLY': 'true'})
+    @patch.object(deploy, 'remote_probe')
+    def test_flash_only_and_hydrogen_only_cannot_both_be_enabled(self, check):
+        with self.assertRaisesRegex(ValueError, 'cannot both be enabled'):
+            deploy.probe('v0.2.14')
+        check.assert_not_called()
 
     @patch.object(deploy.time, 'sleep')
     @patch.object(deploy, 'remote_probe')
@@ -192,6 +235,19 @@ class DeploymentTests(unittest.TestCase):
         deploy.deploy('v0.2.13', 'v0.2.14', rollback=True)
         self.assertEqual(probe.call_count, 2)
         self.assertEqual(probe.call_args.args, ('v0.2.13',))
+
+    @patch.object(deploy, 'wait_deployment')
+    @patch.object(deploy, 'request', return_value={'id': 'candidate'})
+    @patch.object(deploy, 'probe')
+    def test_capture_and_reuse_baseline_avoid_duplicate_old_probe(self, probe, request, wait):
+        probe.side_effect = [self.before, self.after, self.after]
+        deploy.capture_baseline('v0.2.13')
+        self.assertEqual(json.loads(deploy.BASELINE.read_text()), self.before)
+        self.assertFalse(deploy.STARTED.exists())
+        deploy.deploy('v0.2.14', 'v0.2.13', reuse_baseline=True)
+        self.assertTrue(deploy.STARTED.exists())
+        self.assertEqual(probe.call_args_list, [call('v0.2.13', inference=True),
+                                                call('v0.2.14', inference=False), call('v0.2.14')])
 
     @patch.object(deploy, 'wait_deployment')
     @patch.object(deploy, 'request', return_value={'id': 'candidate'})

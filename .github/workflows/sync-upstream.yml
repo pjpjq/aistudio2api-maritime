@@ -20,6 +20,10 @@ on:
         description: Verify version, readiness, and Flash for this manual run
         type: boolean
         default: false
+      hydrogen_only:
+        description: Verify version, readiness, and Hydrogen for this manual run
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -59,6 +63,7 @@ jobs:
       contents: write
     env:
       MARITIME_FLASH_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.flash_only }}
+      MARITIME_HYDROGEN_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.hydrogen_only }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -85,6 +90,16 @@ jobs:
           BROWSER_PATH: ${{ steps.candidate.outputs.browser_path }}
           BROWSER_KIB: ${{ steps.candidate.outputs.browser_kib }}
         run: python3 scripts/deploy.py --check-browser-capacity "$BROWSER_PATH" "$BROWSER_KIB"
+      - name: Capture live baseline before modifying main
+        if: steps.check.outputs.changed == 'true' || inputs.redeploy
+        env:
+          MARITIME_TOKEN: ${{ secrets.MARITIME_TOKEN }}
+          PREVIOUS_VERSION: ${{ steps.check.outputs.previous_version }}
+          SKIP_BASELINE_INFERENCE: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_baseline_inference }}
+        run: |
+          args=()
+          if [[ "$SKIP_BASELINE_INFERENCE" == true ]]; then args+=(--skip-baseline-inference); fi
+          python3 scripts/deploy.py --capture-baseline --previous-version "$PREVIOUS_VERSION" "${args[@]}"
       - name: Persist the validated version in main
         if: steps.check.outputs.changed == 'true' || inputs.redeploy
         id: commit
@@ -110,11 +125,7 @@ jobs:
           MARITIME_TOKEN: ${{ secrets.MARITIME_TOKEN }}
           VERSION: ${{ steps.check.outputs.version }}
           PREVIOUS_VERSION: ${{ steps.check.outputs.previous_version }}
-          SKIP_BASELINE_INFERENCE: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_baseline_inference }}
-        run: |
-          args=()
-          if [[ "$SKIP_BASELINE_INFERENCE" == true ]]; then args+=(--skip-baseline-inference); fi
-          python3 scripts/deploy.py --version "$VERSION" --previous-version "$PREVIOUS_VERSION" "${args[@]}"
+        run: python3 scripts/deploy.py --version "$VERSION" --previous-version "$PREVIOUS_VERSION" --reuse-baseline
       - name: Restore main and deployment after candidate failure
         if: failure() && steps.deploy.outcome == 'failure'
         env:
