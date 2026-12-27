@@ -17,7 +17,7 @@ on:
         type: boolean
         default: false
       flash_only:
-        description: Verify version, readiness, and Flash for this manual run
+        description: Verify version, readiness, and Flash-Lite for this manual run
         type: boolean
         default: false
       hydrogen_only:

@@ -46,7 +46,7 @@ class DeploymentTests(unittest.TestCase):
                      patch('urllib.request.urlopen', return_value=response), \
                      redirect_stdout(io.StringIO()) as output:
                     with self.assertRaises(SystemExit) as exited:
-                        exec('EXPECTED="v0.4.2"\nMODEL="gemini-3.8-flash"\nPUBLIC="https://api.maritime.sh/a/test"\n' + deploy.PROBE, {})
+                        exec('EXPECTED="v0.4.2"\nMODEL="gemini-flash-lite-latest"\nPUBLIC="https://api.maritime.sh/a/test"\n' + deploy.PROBE, {})
                 self.assertEqual(exited.exception.code, 1)
                 self.assertEqual(json.loads(output.getvalue()), expected)
                 self.assertNotIn('sensitive@example.com', output.getvalue())
@@ -125,7 +125,7 @@ class DeploymentTests(unittest.TestCase):
     @patch.dict(deploy.os.environ, {'MARITIME_FLASH_ONLY': 'true'})
     @patch.object(deploy, 'remote_probe')
     def test_manual_flash_only_still_checks_runtime_and_flash(self, check):
-        flash = 'gemini-3.8-flash'
+        flash = 'gemini-flash-lite-latest'
         flash_ok = {'model': flash, 'status': 'completed', 'marker': True}
         check.side_effect = [self.after, flash_ok]
         self.assertEqual(deploy.probe('v0.2.14')['probes'], [flash_ok])
@@ -160,7 +160,7 @@ class DeploymentTests(unittest.TestCase):
                 check.reset_mock()
                 check.side_effect = [dict(self.before, probes=[]), invalid, again, hydrogen_ok]
                 if again is invalid:
-                    with self.assertRaisesRegex(RuntimeError, 'gemini-3.8-flash: invalid_response'):
+                    with self.assertRaisesRegex(RuntimeError, 'gemini-flash-lite-latest: invalid_response'):
                         deploy.probe('v0.2.13')
                 else:
                     self.assertEqual(deploy.probe('v0.2.13')['probes'], [flash_ok, hydrogen_ok])
@@ -174,7 +174,7 @@ class DeploymentTests(unittest.TestCase):
         flash, hydrogen = deploy.MODELS
         check.side_effect = [self.before, deploy.ProbeFailure(flash, {'failure': 'http', 'http': 429, 'retry_after': 66000}),
                              deploy.ProbeFailure(hydrogen, {'failure': 'marker'})]
-        with self.assertRaisesRegex(RuntimeError, 'gemini-3.8-flash: http.*429.*gemini-4-hydrogen: marker'):
+        with self.assertRaisesRegex(RuntimeError, 'gemini-flash-lite-latest: http.*429.*gemini-4-hydrogen: marker'):
             deploy.probe('v0.2.13')
         sleep.assert_not_called()
         self.assertEqual(check.call_args_list, [call('v0.2.13'), call('v0.2.13', flash), call('v0.2.13', hydrogen)])
